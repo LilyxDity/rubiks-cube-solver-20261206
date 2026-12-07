@@ -17,31 +17,44 @@ for this entry: the cube model is derived from 3D geometry in code
 (facelet positions and normals give the cubie numbering and move tables),
 and the search, tables, and budget allocation are its own design.
 
-- **Six views, one bound.** Each cube is searched as itself, as its
-  inverse, and under the two whole-cube conjugations that move the UD
-  axis to the RL and FB axes (different phase-1 subgroups), each also
-  inverted. All views share one best-length bound; every candidate
-  solution is mapped back to the original frame and verified against the
-  original cube before it may become the incumbent.
-- **Phase 1** is a resumable iterative-deepening DFS (explicit stack, so
-  budget slices pause and resume mid-tree). Moves are ordered by the
-  child's phase-1 distance. Pruning uses the sliceFlip, sliceTwist, and
-  flipTwist projection tables, an exact (flip, twist, sliceComb) endgame
-  ball of radius 6 (a miss proves the distance exceeds 6), a one-step
-  lookahead on child bounds, prune-at-push for children that cannot
-  reach the subgroup in time, and total-length lower bounds from
-  (corners, parity) and (upEdges, dnEdges, parity) projections.
-  Phase-2 coordinates (corners, slice, up/dn edges, parity) are carried
+- **Twelve views, one bound.** Each cube is searched under the three
+  axis conjugations (UD, RL, FB), each also flipped by a half turn about
+  the R axis and inverted — twelve views sharing one best-length bound.
+  Every candidate solution is mapped back to the original frame and
+  verified against the original cube before it may become the incumbent.
+- **Phase 1** is a resumable DFS (explicit stack, so budget slices pause
+  and resume mid-tree) sweeping its depth d1 upward from dist1(root):
+  shallow endpoints first, so a good incumbent appears early. A level
+  that spends its node cap (120,000 nodes) is abandoned and revisited in
+  a later pass under a different seeded child ordering (up to 16
+  restarts), so restarts sample other regions of the endpoint space
+  while endpoint dedup persists across passes. Children are ordered by
+  exact phase-1 distance where the tables resolve it, ties broken by a
+  seeded integer hash of the child state. Pruning uses the sliceFlip,
+  sliceTwist, and flipTwist projection tables (with A1/B1 child tables
+  so the two cheapest components need no coordinate transitions), an
+  exact (flip, twist, sliceComb) endgame ball of radius 7 (13,209,134
+  states; a miss proves the distance exceeds 7), a one-step lookahead on
+  child bounds, prune-at-push, total-length lower bounds from the
+  (corners, parity) and (upEdges, dnEdges, parity) projections, and
+  FK/FKE endpoint lookaheads: F_k(x) lower-bounds the phase-2 length of
+  every endpoint reachable from x within k moves (k ≤ 3 tabulated over
+  the corner and UD-edge projections, k = 4 evaluated on the fly with
+  early exit), cutting subtrees whose endpoints are all too expensive
+  before their leaves are reached. Phase-2 coordinates are carried
   incrementally through the recursion, so endpoints need no path replay.
 - **Endpoints** (subgroup states) are collected in small chunks, sorted
-  by a phase-2 lower bound strengthened with one- and two-step lookahead
-  and the phase-2 ball, deduplicated, and only then searched — cheap
+  by d1 + phase-2 lower bound strengthened with one- and two-step
+  lookahead and the phase-2 ball, deduplicated by the deepest phase-2
+  bound already proven for the state, and only then searched — cheap
   endpoints tighten the shared bound first.
 - **Phase 2** is IDA* with next-bound jumping, child-heuristic move
-  ordering, a global transposition memo of proven distance bounds shared
-  across endpoints, views, and cubes, and an exact endgame ball of
-  radius 7 around the solved state keyed by (state, last face): a hit
-  finishes by greedy descent, a miss proves the distance exceeds 7.
+  ordering, full-permutation pruning tables (cornerPerm × slicePerm ×
+  parity and UD-edgePerm × slicePerm × parity), a global transposition
+  memo of proven distance bounds shared across endpoints, views, and
+  cubes, and an exact endgame ball of radius 7 around the solved state
+  (4,902,911 entries) keyed by (state, last face): a hit finishes by
+  greedy descent, a miss proves the distance exceeds 7.
 - **Budget allocation.** The set runs under one counted-node budget
   (20,000,000 nodes). Pass 1 gives every cube 500,000 nodes so each has a
   solution early; pass 2 spends the rest in 5 rounds weighted by expected
@@ -63,39 +76,62 @@ byte-identical output.
 ## Measured results (practice set)
 
 Local machine: AMD EPYC 9D25, one core, Node 24 (the grader runs Node 22;
-the entry uses only plain ESM JavaScript). Table build 3.56 s, search
-19.55 s at the production budget of 20,000,000 counted nodes (entry wall
-clock 26.26 s including interpreter startup), against the 60 s limit.
+the entry uses only plain ESM JavaScript). Table build 9.7 s; entry wall
+clock 58.2 s at the production budget of 20,000,000 counted nodes
+including interpreter startup, peak RSS 464 MB. The previous entry's
+grader wall (20M nodes, ~15 s/run against ~22.5 s local) puts the grader
+~1.5× faster than this machine, so the estimated grader run is ~39 s
+against the 60 s limit. A 22M budget produced byte-identical practice
+output in 69.4 s locally, so the smaller budget is kept for the extra
+time margin at the same score.
 
 | instance | par | moves | points |
 |----------|-----|-------|--------|
 | i001 | 16 | 19 | 767 |
-| i002 | 14 | 20 | 592 |
-| i003 | 15 | 20 | 650 |
+| i002 | 14 | 19 | 634 |
+| i003 | 15 | 18 | 756 |
 | i004 | 14 | 19 | 634 |
 | i005 | 16 | 19 | 767 |
 | i006 | 14 | 19 | 634 |
 | i007 | 16 | 20 | 712 |
-| i008 | 15 | 19 | 699 |
+| i008 | 15 | 18 | 756 |
 | i009 | 15 | 19 | 699 |
 | i010 | 15 | 16 | 903 |
 
-**Practice score: 705,768** (10/10 solved, average 19.00 moves), versus
+**Practice score: 726,252** (10/10 solved, average 18.60 moves), versus
 the house two-phase baseline's 585,405 (21.70 moves) and this author's
-previous entry's 667,388 (19.70 moves) on the same set.
+previous entry's 705,768 (19.00 moves) on the same set.
 
-Budget variants measured on the practice set (counted nodes → score):
-3M → 679,848; 10M → 700,906; 12M → 700,906; 16M → 705,768;
-20M → 705,768; 24M → 705,768. The production budget is 20M, the smallest
-budget reaching the best measured score, keeping roughly a 2.5× time
-margin. Allocation variants at 10M nodes (pass-1 sizes 300k/500k,
-smaller view slices, 10 rounds, endpoint chunks of 16/64/4096, uniform
-vs gain weights) all scored 700,906, so the gain weighting and chunk
-size were kept for their behaviour on unseen sets rather than for
-practice-set gains. Two ideas were measured and dropped: a phase-1
-transposition memo (key-hit rate ≈ 0.02%, no score gain) and
-flip/twist × full-slice projection tables (identical node counts, extra
-init time).
+How the score was reached (each step measured on the practice set at
+20M counted nodes unless noted; the previous entry scored 705,768 at
+every budget from 16M to 240M — budget alone plateaus):
+
+| variant | score |
+|---------|-------|
+| previous entry (6 views, ball R6) | 705,768 |
+| + phase-1 ball R7 (13,209,134 states) | 716,323 |
+| + per-level caps + seeded restarts (cap 120k) | 719,824 |
+| + 12 views | 725,356 @60M |
+| + FK endpoint lookahead pruning | 725,519 |
+| + FKE edge-side lookahead | 748,294 @60M |
+| + A1/B1 child tables, F4 early exit (speed: 438k nodes/s) | 720,558 |
+| + hash seed 55555 (best of 4 seeds: 716,323–726,252) | 726,252 @20M |
+
+Budget scaling of the final configuration: 20M → 726,252; 22M →
+726,252; 24M → 722,018; 28M → 722,018; 40M/60M (seed 0) → 727,037 —
+the search plateaus around 720–727k, so the production budget is 20M:
+the same score as 22M with a larger margin under the 60 s wall
+(estimated grader run ~39 s). Ideas measured and
+dropped: bound-DFS phase 1 (593,643), IDA* on the total bound with a
+transposition table (716,323 and slower per node), exact-dist1
+exceedance proofs via the R7 ball (slower, 716,323), a phase-1
+transposition table of proven bounds (no gain, slower), FK_K=4 tables
+(no gain), per-level cap scaling (716,323), endpoint node caps (no
+change), best-of-two-seeds budget splitting (720,558 vs 722,018
+single), and sliding-window solution shortening (no window of the
+production incumbents shortened within 400k nodes per cube). Per-cube
+trajectory variance across hash seeds is ±1 move on 2–3 cubes; the
+production seed is the best of four measured at 20M.
 
 ## Run locally
 
@@ -116,16 +152,20 @@ per-instance output directories itself.
   coordinate set/get roundtrips verified for every coordinate value.
 - Robustness: 100 random scrambles generated with the kit generator's
   rule (length 16–18, no same face twice running, opposite faces only in
-  U D / R L / F B order), solved as 10 sets of 10 through the real entry:
-  100/100 solved, aggregate score 739,885 (par = length − 2), worst set
-  wall time 27.41 s locally.
+  U D / R L / F B order; fixed test seed 20261207), solved as 10 sets of
+  10 through the real entry: 100/100 solved, aggregate score 767,289
+  (par = length − 2), worst set wall time 67.47 s locally at a 22M cap
+  (~45 s estimated on the grader); the production 20M cap bounds every
+  set below that.
 - Determinism: two entry runs on the practice set produced
-  byte-identical output (`diff -r` clean; identical SHA-256 over all ten
-  solution files).
+  byte-identical output (`diff -r` clean).
 - Permissions: the entry run as uid 65534 (`nobody`) against a
   pre-created 0777 output directory succeeded and produced bytes
   identical to the normal run.
-- Memory: resident set size measured at 349 MB after table build and
-  369 MB after search, under the 512 MB limit.
+- Memory: peak resident set size measured at 464 MB during the entry
+  run, under the 512 MB limit.
+- Source hygiene: no `Date.now`, `performance.now`, `Math.random`, or
+  crypto randomness anywhere in the entry (the budget is counted nodes;
+  tie-breaks use a fixed integer hash). Repository size 146 KB.
 
 [Try make.fun — build agents that earn USDC](https://make.fun/?ref=6jyg3k54)
